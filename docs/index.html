@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CellSentry battery simulator</title>
+<meta name="claude:search" content="Interactive battery safety simulator. Pick a fault in a 16-cell grid battery module, watch a trained neural network score each cell, approve isolation, short-circuit the rack, and size the fire barrier. Bold yellow industrial look. Also a thermal runaway demo or BMS early warning demo.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light;--y:#ffd02e;--ink:#191713;--steel:#2b2a27;--hot:#d92b0b;--pale:#fff6d6;--line:#19171333}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--y);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(30px,4vw,40px)}p{margin:8px 0;max-width:66ch}
+.band{padding:clamp(24px,4vw,56px) max(16px,calc((100vw - 1200px)/2))}
+button{font:600 16px Barlow,sans-serif;min-height:44px;padding:8px 16px;border:2px solid var(--ink);background:transparent;color:inherit;border-radius:4px;cursor:pointer}
+button[aria-pressed=true],button.main{background:var(--ink);color:#fff}button:focus-visible,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+svg{display:block;width:100%}svg text{font:500 13px Barlow,sans-serif;fill:currentColor}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#rack{background:var(--steel);color:#fff;border-radius:6px;padding:16px;margin:16px 0}
+#cells{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:5px}
+.cell{height:clamp(110px,17vw,190px);border-radius:3px;position:relative;display:flex;flex-direction:column;justify-content:flex-end;text-align:center;padding-bottom:6px;font-weight:600;font-size:14px;color:#191713;box-shadow:inset -5px 0 #0002,inset 3px 0 #fff4}
+.cell::before{content:"";position:absolute;top:-6px;left:22%;right:22%;height:8px;background:#c9c5b8;border-radius:2px}
+.cell.flag{outline:4px solid #fff;outline-offset:1px}
+@media(max-width:640px){#cells{grid-template-columns:repeat(8,minmax(0,1fr));gap:12px 5px}.cell{height:84px}}
+#read{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-top:16px}
+#read b{display:block;font:700 28px/1.1 "Barlow Condensed",sans-serif}#read span{font-size:14px;color:#ddd8c8}
+#msg{padding:14px 16px;border-radius:4px;background:var(--pale);min-height:72px;margin-bottom:12px}
+#msg.alert{background:var(--hot);color:#fff}#msg .row{margin-top:8px}#msg button{border-color:currentColor}
+#two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;margin-top:20px}@media(max-width:800px){#two{grid-template-columns:minmax(0,1fr)}}
+.why{display:grid;grid-template-columns:9.5em 1fr;gap:8px;align-items:center;margin:6px 0}.why i{display:block;height:16px;background:var(--ink)}
+h3{margin:0 0 8px;font-size:17px}
+</style>
+<main class="band">
+<h1>Find the failing cell before it burns</h1>
+<p>Pick what goes wrong in this 16-cell battery module. A trained neural network scores every cell every 10 seconds.</p>
+<div class="row" id="kinds" role="group" aria-label="Condition"></div>
+<div id="rack"><div id="cells"></div><div id="read"></div></div>
+<div id="msg" aria-live="polite"></div>
+<div class="row"><button id="play" class="main">Pause</button><button id="speed">Speed: 5 min per second</button><button id="ai" aria-pressed="true">AI warning on</button><button id="restart">Restart</button></div>
+<div id="two"><div><h3>Hottest cell, and the AI's risk score</h3><svg id="chart" height="300" role="img" aria-label="Temperature and risk over time"></svg></div>
+<div><h3 id="whyh">Why the score is what it is</h3><div id="why"></div><p style="font-size:14px">Each bar shows how much one signal pushes the risk up for the highest-scoring cell.</p></div></div>
+</main>
+<section class="band" style="background:var(--steel);color:#fff">
+<h2>If a hard short happens, hardware acts alone</h2>
+<p>This path does not wait for the AI. The breaker trips when current passes 840 A, three times the rated value.</p>
+<button id="short" style="background:var(--y);color:var(--ink);border-color:var(--y)">Short the rack</button>
+<svg id="fault" height="280" role="img" aria-label="Fault current for a solid-state breaker and a mechanical contactor" style="margin-top:16px"></svg>
+<p id="faultmsg"></p>
+</section>
+<section class="band" style="background:var(--pale)">
+<h2>If a rack still burns, the barrier buys an hour</h2>
+<p>Set the ceramic fibre thickness between two racks. The burning side is held at 800 °C for 60 minutes.</p>
+<label for="thick" style="font-weight:600">Barrier thickness: <output id="tout"></output></label>
+<input id="thick" type="range" min="0" max="100" step="5" value="75" style="display:block;width:min(100%,520px);height:44px;accent-color:var(--hot)">
+<svg id="bar" height="150" role="img" aria-label="Temperature of the next rack"></svg><p id="barmsg"></p>
+</section>
+<section class="band">
+<h2 id="res"></h2><p id="resp"></p><svg id="resbar" height="120" role="img" aria-label="Median warning time before venting"></svg>
+<p><b>What this does not prove.</b> Every run is simulated from typical engineering values. No real battery was tested. The conventional BMS also caught every venting run; CellSentry's gain is time. The next step is measured cell data from a certified lab.</p>
+<p style="font-size:14px">Built for Design Hacks 2026, problem E-01, EEE track.</p>
+</section>
+<script src="model.js"></script><script src="engine.js"></script><script src="results.js"></script>
+<script>{
+const $=i=>document.getElementById(i),E=Engine,C=E.CELLS;
+const KIND=[["Internal short",5],["Healthy",0],["Aged cell",1],["Cooling failure",2],["Faulty sensor",3],["Stray gas",4]];
+const SIG=["Voltage gap","Voltage trend","Temperature gap","Temperature trend","Impedance gap","Off-gas","Off-gas trend","Module heat"];
+const SPEED=[[1,6],[5,30],[15,90]];
+let kind=5,seed=7,sp=1,playing=true,ai=true,s,last,log,acked,carry=0;
+function reset(){const r=E.random(seed);
+ s=E.makeModule({kind,rate:.8,block:2700,rest:600,ambient:28,soc0:Array.from({length:C},()=>.85+E.normal(r)*.005),r:Array.from({length:C},()=>.25e-3*(1+E.normal(r)*.05)),cell:10,onset:2400,tau:1800,floor:.018,aged:1.7,cooling:.4,drift:5,nuisance:45},r);
+ log=[];acked=false;for(let i=0;i<150;i++)adv();playing=true;draw()}
+function adv(){if(s.k>=2160)return;last=E.tick(s,MODEL);log.push([Math.max(...last.m.T),last.k<60?0:last.top])}
+const min=k=>Math.round(k*E.DT/60);
+const colour=t=>{const a=[[25,[190,214,190]],[45,[255,208,46]],[70,[245,130,32]],[130,[217,43,11]],[300,[110,12,4]]];if(t<=25)return`rgb(${a[0][1]})`;for(let i=1;i<a.length;i++)if(t<=a[i][0]){const f=(t-a[i-1][0])/(a[i][0]-a[i-1][0]);return`rgb(${a[i][1].map((v,j)=>Math.round(a[i-1][1][j]+(v-a[i-1][1][j])*f))})`}return"rgb(110,12,4)"};
+$("kinds").innerHTML=KIND.map(([n,k])=>`<button id="k${k}">${n}</button>`).join("");
+$("cells").innerHTML=Array.from({length:C},(_,i)=>`<div class="cell" id="c${i}"></div>`).join("");
+let shown="";
+function message(){let key,html,alert=false;
+ if(s.vented>=0){key="v";alert=true;html=`<b>Cell ${s.p.cell+1} is venting gas at ${min(s.vented)} min.</b> `+(s.alarm>=0&&ai?`The AI had warned ${min(s.vented-s.alarm)} minutes earlier.`:"")+(s.bms>=0?` A conventional BMS warned ${min(s.vented-s.bms)} minutes earlier.`:"")}
+ else if(s.isolated){key="i";html=`<b>Module isolated.</b> Load current is zero and emergency cooling is running (assumed three times normal). The internal short is still there, so the module must be swapped out.`}
+ else if(s.alarm>=0&&ai&&!acked){key="a";alert=true;html=`<b>AI warning at ${min(s.alarm)} min: check cell ${last.cell+1}.</b> The conventional BMS ${s.bms>=0?"has also alarmed":"sees nothing wrong yet"}. You decide.<div class="row"><button id="iso">Isolate and cool</button><button id="wait">Keep running</button></div>`}
+ else if(s.bms>=0){key="b"+(ai&&s.alarm>=0);alert=true;html=`<b>Conventional BMS alarm at ${min(s.bms)} min.</b> ${ai&&s.alarm>=0?`The AI warned ${min(s.bms-s.alarm)} minutes before this.`:"There was no AI warning."}<div class="row"><button id="iso">Isolate and cool</button></div>`}
+ else if(s.k>=2160){key="e";html=`<b>Six hours done, no venting.</b> ${s.alarm<0?"The AI raised no alarm, which is right for this condition.":"The AI raised an alarm. For a condition without a short, that is a false alarm."}`}
+ else{key="w"+acked;html=acked?"<b>Still running after the AI warning.</b> Watch the temperature.":"<b>Monitoring.</b> No alarm so far. The simulation pauses if the AI finds something."}
+ if(key!==shown){shown=key;$("msg").className=alert?"alert":"";$("msg").innerHTML=html;
+  if($("iso"))$("iso").onclick=()=>{s.isolated=true;playing=true;draw()};if($("wait"))$("wait").onclick=()=>{acked=true;playing=true;draw()}}}
+function draw(){
+ KIND.forEach(([,k])=>$("k"+k).setAttribute("aria-pressed",k===kind));$("play").textContent=playing?"Pause":"Play";
+ last.m.T.forEach((t,i)=>{const e=$("c"+i);e.style.background=colour(t);e.style.color=t>95?"#fff":"#191713";e.textContent=Math.round(t)+"°";e.className="cell"+(ai&&last.k>=60&&last.r[i]>MODEL.limit?" flag":"")});
+ $("read").innerHTML=[[min(last.k)+" min","Time"],[Math.round(last.m.i)+" A",last.m.i>0?"Discharging":last.m.i<0?"Charging":"Resting"],[Math.round(Math.max(...last.m.T))+" °C","Hottest cell"],[Math.max(0,Math.round(last.m.gas))+" ppm","Off-gas"],[ai&&last.k>=60?last.top.toFixed(2):"–","AI risk, limit "+MODEL.limit]].map(([b,t])=>`<div><b>${b}</b><span>${t}</span></div>`).join("");
+ const why=E.reasons(MODEL,last.x[last.cell]).filter(r=>r.push>.05).slice(0,4),mx=Math.max(4,...why.map(r=>r.push));
+ $("whyh").textContent=`Why cell ${last.cell+1} has this score`;
+ $("why").innerHTML=ai?(why.map(r=>`<div class="why"><span>${SIG[r.i]}</span><i style="width:${r.push/mx*100}%"></i></div>`).join("")||"<p>No signal is pushing the risk up.</p>"):"<p>The AI warning is switched off.</p>";
+ chart();message()}
+function chart(){const el=$("chart"),W=el.clientWidth||600,L=40,X=k=>L+k/2160*(W-L-8),Y=t=>180-Math.min(t,160)/160*165,Q=r=>285-r*75;
+ let h="";for(const t of[0,50,100,150])h+=`<line x1="${L}" x2="${W-8}" y1="${Y(t)}" y2="${Y(t)}" stroke="#19171326"/><text x="${L-6}" y="${Y(t)+4}" text-anchor="end">${t}°</text>`;
+ h+=`<line x1="${L}" x2="${W-8}" y1="${Y(130)}" y2="${Y(130)}" stroke="#d92b0b" stroke-width="2" stroke-dasharray="6 4"/><text x="${L+4}" y="${Y(130)-6}">Vents at 130 °C</text>`;
+ h+=`<line x1="${L}" x2="${W-8}" y1="285" y2="285" stroke="#191713"/><text x="${L-6}" y="${Q(1)+5}" text-anchor="end">Risk</text>`;
+ for(const m of[60,120,180,240,300])h+=`<text x="${X(m*6)}" y="299" text-anchor="middle">${m} min</text>`;
+ const path=(j,f)=>log.filter((_,i)=>i%4===0||i===log.length-1).map((p,i,a)=>`${i?"L":"M"}${X(i===a.length-1?log.length-1:i*4).toFixed(1)} ${f(p[j]).toFixed(1)}`).join("");
+ h+=`<path d="${path(0,Y)}" fill="none" stroke="#191713" stroke-width="3"/>`;
+ if(ai)h+=`<path d="${path(1,Q)}" fill="none" stroke="#d92b0b" stroke-width="2.5"/>`;
+ const mark=(k,t,y)=>{const r=X(k)>W-110;return`<line x1="${X(k)}" x2="${X(k)}" y1="10" y2="285" stroke="#191713" stroke-width="1.5"/><text x="${X(k)+(r?-5:5)}" y="${y}" text-anchor="${r?"end":"start"}" style="font-weight:600">${t}</text>`};
+ if(ai&&s.alarm>=0)h+=mark(s.alarm,"AI warns",78);if(s.bms>=0)h+=mark(s.bms,"BMS warns",98);if(s.vented>=0)h+=mark(s.vented,"Venting",20);
+ el.innerHTML=h}
+$("kinds").onclick=e=>{if(e.target.id){kind=+e.target.id.slice(1);shown="";reset()}};
+$("play").onclick=()=>{if(!playing&&ai&&s.alarm>=0&&!s.isolated)acked=true;playing=!playing;draw()};
+$("speed").onclick=()=>{sp=(sp+1)%3;$("speed").textContent=`Speed: ${SPEED[sp][0]} min per second`};
+$("ai").onclick=()=>{ai=!ai;$("ai").setAttribute("aria-pressed",ai);$("ai").textContent="AI warning "+(ai?"on":"off");shown="";draw()};
+$("restart").onclick=()=>{seed++;shown="";reset()};
+let prev=0;function frame(t){const dt=Math.min(.1,(t-prev)/1000);prev=t;
+ if(playing){carry+=dt*SPEED[sp][1];let n=Math.floor(carry);carry-=n;
+  while(n-->0&&playing){const v=s.vented;adv();if(ai&&s.alarm===last.k&&!s.isolated)playing=false;if(v<0&&s.vented>=0||s.k>=2160)playing=false}
+  draw()}
+ requestAnimationFrame(frame)}
+/* fast path */
+const A=E.clearFault(true),B=E.clearFault(false);let sweep=1;
+function fault(){const el=$("fault"),W=el.clientWidth||600,L=62,lx=t=>L+(Math.log10(Math.max(t,1e-6))+6)/4.6*(W-L-12),y=i=>250-i/13000*225;
+ let h="";for(const i of[0,4000,8000,12000])h+=`<line x1="${L}" x2="${W-12}" y1="${y(i)}" y2="${y(i)}" stroke="#fff3"/><text x="${L-8}" y="${y(i)+4}" text-anchor="end">${i.toLocaleString("en")} A</text>`;
+ for(const[t,n]of[[1e-6,"1 µs"],[1e-5,"10 µs"],[1e-4,"100 µs"],[1e-3,"1 ms"],[1e-2,"10 ms"]])h+=`<text x="${lx(t)}" y="272" text-anchor="middle">${n}</text>`;
+ h+=`<line x1="${lx(1e-3)}" x2="${lx(1e-3)}" y1="20" y2="250" stroke="#fff" stroke-dasharray="5 4"/><text x="${lx(1e-3)-6}" y="16" text-anchor="end">Required limit</text>`;
+ const end=10**(-6+4.6*sweep),line=(w,c)=>{let d="",lp=-9;for(const[t,i]of w){if(t>end)break;const q=lx(t);if(q-lp<1.2&&i>0)continue;lp=q;d+=`${d?"L":"M"}${q.toFixed(1)} ${y(i).toFixed(1)}`}return`<path d="${d}" fill="none" stroke="${c}" stroke-width="3"/>`};
+ h+=line(B.wave,"#ff7a57")+line(A.wave,"#ffd02e");
+ if(sweep>=1)h+=`<text x="${lx(3.1e-5)+8}" y="${y(0)-8}" style="fill:#ffd02e">Solid-state</text><text x="${lx(1.4e-3)}" y="${y(12500)+22}" style="fill:#ff9b80">Contactor</text>`;
+ el.innerHTML=h;
+ $("faultmsg").textContent=sweep<1?"Clearing the fault…":`Solid-state breaker: zero current in ${Math.round(A.time*1e6)} µs, peak ${Math.round(A.peak).toLocaleString("en")} A. Mechanical contactor: ${(B.time*1e3).toFixed(0)} ms, peak ${Math.round(B.peak).toLocaleString("en")} A. Circuit simulation, 1,500 V rack.`}
+$("short").onclick=()=>{const t0=performance.now();const go=t=>{sweep=Math.min(1,Math.max(0,(t-t0)/1800));fault();if(sweep<1)requestAnimationFrame(go)};requestAnimationFrame(go)};
+/* barrier: same 1-D model as src/barrier.py */
+function next(mm){let face=30;const H=10,cap=6e4;if(!mm){for(let i=0;i<3600;i++)face+=(.5*5.67e-8*(1073**4-(face+273)**4)-H*(face-30))/cap;return face}
+ const N=21,dx=mm/1000/(N-1),a=.2/(130*1100),dt=Math.min(.4*dx*dx/a,1);let x=Array(N).fill(30);x[0]=800;
+ for(let n=Math.floor(3600/dt);n>0;n--){const q=.2*(x[N-2]-x[N-1])/dx,o=x.slice();for(let i=1;i<N-1;i++)x[i]=o[i]+a*dt/dx**2*(o[i+1]-2*o[i]+o[i-1]);x[N-1]=o[N-1]+(q-H*(o[N-1]-30))*dt/cap}return x[N-1]}
+function bar(){const mm=+$("thick").value,t=next(mm),el=$("bar"),W=el.clientWidth||600,X=v=>v/850*(W-20);$("tout").textContent=mm+" mm";
+ el.innerHTML=`<rect x="0" y="34" width="${X(800)}" height="34" fill="#d92b0b"/><text x="10" y="56" style="fill:#fff;font-weight:600">Burning rack 800 °C</text><rect x="0" y="80" width="${X(t)}" height="34" fill="#191713"/><text x="${t>400?10:Math.max(X(t),X(130))+8}" y="102" style="font-weight:600;${t>400?"fill:#fff":""}">Next rack ${Math.round(t)} °C</text><line x1="${X(130)}" x2="${X(130)}" y1="24" y2="124" stroke="#191713" stroke-width="2" stroke-dasharray="5 4"/><text x="${X(130)}" y="142" text-anchor="middle">130 °C, venting</text>`;
+ $("barmsg").textContent=t<130?`At ${mm} mm, the next rack stays below the venting temperature for the full hour.`:`At ${mm} mm, the next rack passes the venting temperature within the hour. Use a thicker barrier.`}
+$("thick").oninput=bar;
+const c=RESULTS.cellsentry,b=RESULTS.conventional_bms;
+$("res").textContent=`${Math.round(c.median_warning_min)} minutes of warning instead of ${Math.round(b.median_warning_min)}`;
+$("resp").textContent=`Median time between the first alarm and venting, on ${c.venting_runs} unseen simulated shorts. CellSentry caught ${c.warned_before_venting} of ${c.venting_runs}, with ${c.false_alarms} false alarm in ${c.runs_without_short} six-hour runs without a short.`;
+function resbar(){const el=$("resbar"),W=el.clientWidth||600,X=v=>v/c.median_warning_min*(W-10);el.innerHTML=[["CellSentry",c,"#191713","#fff"],["BMS",b,"#d92b0b","#fff"]].map(([n,o,f,t],i)=>`<rect y="${i*56}" width="${X(o.median_warning_min)}" height="46" fill="${f}"/><text x="12" y="${i*56+29}" style="fill:${t};font-weight:600;font-size:16px">${n} ${Math.round(o.median_warning_min)} min</text>`).join("")}
+const ro=new ResizeObserver(()=>{chart();fault();bar();resbar()});reset();["chart","fault","bar","resbar"].forEach(i=>ro.observe($(i)));requestAnimationFrame(frame);
+}</script></body></html>

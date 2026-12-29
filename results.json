@@ -1,0 +1,49 @@
+{
+  "note": "All runs are simulated. No real battery was tested.",
+  "alarm_limit": 0.98,
+  "cellsentry": {
+    "venting_runs": 289,
+    "warned_before_venting": 289,
+    "median_warning_min": 112.0,
+    "slowest_10pct_warning_min": 65.3,
+    "runs_without_short": 299,
+    "false_alarms": 1,
+    "alarms_before_onset": 0,
+    "false_alarms_by_kind": {
+      "healthy": "0/60",
+      "aged_cell": "0/64",
+      "cooling_failure": "0/63",
+      "sensor_drift": "1/50",
+      "gas_nuisance": "0/62"
+    }
+  },
+  "conventional_bms": {
+    "venting_runs": 289,
+    "warned_before_venting": 289,
+    "median_warning_min": 45.2,
+    "slowest_10pct_warning_min": 32.8,
+    "runs_without_short": 299,
+    "false_alarms": 0,
+    "alarms_before_onset": 0,
+    "false_alarms_by_kind": {
+      "healthy": "0/60",
+      "aged_cell": "0/64",
+      "cooling_failure": "0/63",
+      "sensor_drift": "0/50",
+      "gas_nuisance": "0/62"
+    }
+  },
+  "fast_path": {
+    "solid_state_clear_us": 30.9,
+    "solid_state_peak_a": 1301,
+    "contactor_clear_ms": 20.1,
+    "contactor_peak_a": 12500
+  },
+  "barrier_next_rack_c_after_60_min": {
+    "0 mm": 744,
+    "25 mm": 251,
+    "50 mm": 145,
+    "75 mm": 102,
+    "100 mm": 76
+  }
+}
